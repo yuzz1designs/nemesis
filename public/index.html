@@ -28818,6 +28818,13 @@ function qualTick(ms) {
 // contador de desempenho (F9 ou ?perf=1): imagens por segundo e onde vai o tempo de cada imagem
 const PERF = { on: /[?&]perf=1\b/.test(location.search), t: 0, n: 0, last: null, el: null };
 addEventListener('keydown', e => { if (e.code === 'F9') { e.preventDefault(); PERF.on = !PERF.on; if (!PERF.on && PERF.el) PERF.el.style.display = 'none'; } });
+// se o jogo estiver pesado no modo liso (menos de 40 imagens por segundo durante 6 s), sugere uma vez o modo pixel
+const LAGH = { t: 0, n: 0, bad: 0, done: false };
+function lagHint(dt) {
+  if (LAGH.done || PIX.on || mode !== 'game' || !running || document.hidden) { LAGH.t = LAGH.n = 0; return; }
+  LAGH.t += dt; LAGH.n++; if (LAGH.t < 2) return; const f = LAGH.n / LAGH.t; LAGH.t = LAGH.n = 0; LAGH.bad = f < 40 ? LAGH.bad + 1 : 0;
+  if (LAGH.bad >= 3) { LAGH.done = true; msg('O jogo está pesado neste computador. Carrega em O para o modo pixel, que é bem mais leve.', 7); }
+}
 function perfTick(dt) {
   if (!PERF.on) return; PERF.t += dt; PERF.n++; if (PERF.t < 0.5) return;
   const cur = { step: PROF.step, r3d: PROF.r3d, gl: PROF.gl, hud: PROF.hud, n: PROF.n, sub: { ...PROF.sub } }, L = PERF.last || cur; PERF.last = cur;
@@ -28856,7 +28863,7 @@ function frame(now) {
   const t2 = performance.now();
   if (mode === 'game') drawHUD(); else { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, VW, VH); }
   const t3 = performance.now(); PROF.step += t1 - t0; PROF.r3d += t2 - t1 - PROF._gl; PROF.gl += PROF._gl; PROF.hud += t3 - t2; PROF.n++; PROF._gl = 0;
-  perfTick(dt);
+  perfTick(dt); lagHint(dt);
   fpsAcc += dt; fpsN++; if (fpsAcc > 1) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
 }
 document.addEventListener('visibilitychange', () => { last = performance.now(); });
