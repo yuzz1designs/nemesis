@@ -19477,6 +19477,7 @@ function render3D(dt) {
   } else tracer.visible = false;
   frameNo++;
   // a conduzir, a sombra tem de acompanhar o carro a cada frame (senão fica para trás e treme)
+  flash.shadow.autoUpdate = flash.intensity > 0.01;   // lanterna apagada: a sombra dela não se volta a desenhar (era uma passagem inteira da cena por nada)
   renderer.shadowMap.needsUpdate = !PIX.on || frameNo % QUAL.sh === 0 || !!(p.inCar && Math.abs(p.inCar.speed) > 2) || cars.some(c => c.rv && Math.abs(c.speed) > 2);
   const tg = performance.now();
   if (dlg && frameNo % 2 === 0) portraitRender();
@@ -28818,6 +28819,30 @@ function qualTick(ms) {
 // contador de desempenho (F9 ou ?perf=1): imagens por segundo e onde vai o tempo de cada imagem
 const PERF = { on: /[?&]perf=1\b/.test(location.search), t: 0, n: 0, last: null, el: null };
 addEventListener('keydown', e => { if (e.code === 'F9') { e.preventDefault(); PERF.on = !PERF.on; if (!PERF.on && PERF.el) PERF.el.style.display = 'none'; } });
+// teste de desempenho (F10, ou ?bench=1): mede as imagens por segundo com e sem cada parte pesada e mostra uma tabela para mandar num print
+const BENCH = { on: false, auto: /[?&]bench=1\b/.test(location.search) };
+addEventListener('keydown', e => { if (e.code === 'F10') { e.preventDefault(); if (mode === 'game' && !BENCH.on) benchRun(); } });
+async function benchRun() {
+  BENCH.on = true; const res = [], wait = ms => new Promise(r => setTimeout(r, ms));
+  const box = document.createElement('div'); box.style.cssText = 'position:fixed;right:20px;top:20px;z-index:9999;min-width:380px;padding:16px 18px;background:rgba(10,11,12,.93);color:#fff;font:400 13px/1.55 ui-monospace,Menlo,monospace;white-space:pre';
+  document.body.appendChild(box); const ua = navigator.userAgent, br = /Electron\//.test(ua) ? 'App' : /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '?';
+  const head = `TESTE DE DESEMPENHO — não mexas\n${br} · ${innerWidth}×${innerHeight} @${devicePixelRatio}x · ${PIX.on ? 'pixel' : 'liso'}\n${GPU_NAME.slice(0, 60)}\n`;
+  const show = (now) => { box.textContent = head + '\n' + res.map(([l, f, w]) => `${l.padEnd(28)} ${f.toFixed(0).padStart(3)} fps   pior ${w.toFixed(0)} ms`).join('\n') + (now ? `\n${now}…` : '\n\nManda um print disto.  (Esc fecha)'); };
+  const measure = async (label, settle = 1500, ms = 4000) => { show(label); await wait(settle); let n = 0, worst = 0; const t0 = performance.now(); let last = t0;
+    await new Promise(r => { const f = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; n++; if (now - t0 < ms) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); });
+    res.push([label, n / ((last - t0) / 1000), worst]); };
+  const remat = () => scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+  try {
+    await measure('Normal', 800);
+    const ts = [...document.querySelectorAll('.ts')]; ts.forEach(e => e.style.visibility = 'hidden'); await measure('Sem desfoque nas bordas'); ts.forEach(e => e.style.visibility = '');
+    hudCanvas.style.visibility = 'hidden'; await measure('Sem interface (HUD)'); hudCanvas.style.visibility = '';
+    renderer.shadowMap.enabled = false; remat(); await measure('Sem sombras', 3000); renderer.shadowMap.enabled = true; remat();
+    const off = []; scene.traverse(o => { if (o.isLight && (o.isPointLight || o.isSpotLight) && o.visible) { off.push(o); o.visible = false; } }); await measure(`Sem luzes pequenas (${off.length})`, 3000); off.forEach(o => o.visible = true);
+    const zv = []; const hideZ = () => { for (const z of zombies) if (z.mesh && z.mesh.root && z.mesh.root.visible) { z.mesh.root.visible = false; zv.push(z); } }; const zT = setInterval(hideZ, 0); hideZ(); await measure('Sem zombies à vista', 1200); clearInterval(zT);
+    await measure('Normal outra vez', 2500);
+  } catch (e) { res.push(['erro: ' + e.message, 0, 0]); }
+  show(); BENCH.on = false; const close = ev => { if (ev.code === 'Escape') { box.remove(); removeEventListener('keydown', close, true); } }; addEventListener('keydown', close, true);
+}
 // se o jogo estiver pesado no modo liso (menos de 40 imagens por segundo durante 6 s), sugere uma vez o modo pixel
 const LAGH = { t: 0, n: 0, bad: 0, done: false };
 function lagHint(dt) {
@@ -29006,6 +29031,7 @@ async function start() {
   } catch (e) { console.error(e); }
   mode = 'game'; running = true; starting = false;
   await lsHide();
+  if (BENCH.auto) setTimeout(() => { if (mode === 'game' && !BENCH.on) benchRun(); }, 6000);
   msg('Procura o que for útil na casa antes de saíres.', 4);
 }
 const TIPS = ['Agachado e pelas costas, a faca mata sem um som.', 'Os tiros chamam a rua inteira.', 'Os cegos não te veem, mas ouvem tudo.', 'Em Vale Negro, a lama abranda-te.', 'Uma barricada à porta compra-te tempo.', 'Um alarme de latas avisa-te antes de eles chegarem.', 'Ao puxar o arco, a mira fica vermelha na cabeça.', 'À noite a lanterna ajuda, mas denuncia-te.'];
