@@ -12401,10 +12401,10 @@ function cullFor(cam) {
   const F = CULL.fr.planes, S = CULL.frS.planes, sph = CULL.sph;
   const inF = (P, x, y, z, r) => { for (let k = 0; k < 6; k++) { const p = P[k]; if (p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant < -r) return false; } return true; };
   for (const G of CULL.groups) {
-    const im0 = G.meshes[0]; if (!im0.parent) { G.gone = true; CULL.prune = true; continue; } let on = im0.visible, o = im0, root = im0; while (on && o) { on = o.visible; root = o; o = o.parent; } if (!on || root !== scene) continue;
+    const im0 = G.meshes[0]; if (!im0.parent) { G.gone = true; CULL.prune = true; continue; } let on = im0.visible || !!im0.userData.cHid, o = im0.parent, root = im0; while (on && o) { on = o.visible; root = o; o = o.parent; } if (!on || root !== scene) { G.off = true; continue; } G.off = false;
     sph.copy(im0.boundingSphere).applyMatrix4(im0.matrixWorld);
     const vm = CULL.fr.intersectsSphere(sph), vs = shOk && G.cast && CULL.frS.intersectsSphere(sph);
-    if (!vm && !vs) { G.nm = 0; continue; }   // o three já salta o bloco inteiro nas duas passagens
+    if (!vm && !vs) { G.nm = 0; G.ns = 0; continue; }   // o three já salta o bloco inteiro nas duas passagens
     if (CULL.idx.length < G.n) { CULL.idx = new Int32Array(G.n * 2); CULL.idx2 = new Int32Array(G.n * 2); }
     const c = G.cen, r = G.rad, src = G.src, I = CULL.idx, J = CULL.idx2; let m = 0, k2 = 0, km = 0, ks = 0;
     for (let i = 0; i < G.n; i++) { const x = c[i * 3], y = c[i * 3 + 1], z = c[i * 3 + 2], rr = r[i];
@@ -12418,7 +12418,9 @@ function cullFor(cam) {
     G.vis = -1; G.km = km; G.m = m; G.ks = shOk ? ks : -7; G.k2 = shOk ? k2 : 0; G.ns = G.k2; G.dirty = false;
     for (const im of G.meshes) { if (im !== im0) im.instanceMatrix.array.set(dst.subarray(0, tot * 16)); const at = im.instanceMatrix; at.clearUpdateRanges && at.clearUpdateRanges(); if (tot && at.addUpdateRange) at.addUpdateRange(0, tot * 16); at.needsUpdate = true; }
   }
-  for (const G of CULL.groups) for (const im of G.meshes) im.count = G.nm || 0;
+  // bloco sem nada à vista nem sombra a fazer: fica de fora do desenho (antes ia na mesma, com 0 instâncias, e cada um custava uma ordem à placa)
+  for (const G of CULL.groups) { if (G.off) continue; const use = (G.nm || 0) > 0 || (shOk && (G.ns || 0) > 0);
+    for (const im of G.meshes) { im.count = G.nm || 0; if (use) { if (im.userData.cHid) { im.visible = true; im.userData.cHid = false; } } else if (im.visible) { im.visible = false; im.userData.cHid = true; } } }
 }
 
 async function loadModels(onProgress) {
@@ -13158,8 +13160,11 @@ function buildProps() {
     if (pr.tilt) tmpV.y += 0.15 * sc;
     const bi = pr.out ? -1 : inB(pr.x, pr.y); if (bi >= 0) { const d = pb(bi); (d.models[pr.m] = d.models[pr.m] || []).push(tmpM.clone()); } else add(pr.m, tmpM.clone());
   }
-  for (const [k, mats] of Object.entries(byModel)) if (models[k]) addInstances(models[k], mats, !NO_SHADOW.has(k) && !k.startsWith('F:'), instGroup, null, k.startsWith('F:') ? 32 : SMALL_VEG.has(k) ? 16 : 32);
-  for (const [col, mats] of Object.entries(boxesByCol)) addInstances({ parts: [{ geo: boxGeo, mat: col[0] === '!' ? new THREE.MeshBasicMaterial({ color: col.slice(1) }) : lam(col) }] }, mats, col[0] !== '!', instGroup, null, 24);
+  // blocos de instâncias grandes: o recorte fino (CULL) já tira o que não se vê, por isso blocos maiores = muito menos ordens de desenho à placa
+  // (o tamanho tem de dividir a altura de um andar, para nenhum bloco ficar com metade num andar e metade noutro)
+  const ICS = [112, 96, 80, 64, 56, 48, 32].find(c => MH0 % c === 0) || 16;
+  for (const [k, mats] of Object.entries(byModel)) if (models[k]) addInstances(models[k], mats, !NO_SHADOW.has(k) && !k.startsWith('F:'), instGroup, null, ICS);
+  for (const [col, mats] of Object.entries(boxesByCol)) addInstances({ parts: [{ geo: boxGeo, mat: col[0] === '!' ? new THREE.MeshBasicMaterial({ color: col.slice(1) }) : lam(col) }] }, mats, col[0] !== '!', instGroup, null, ICS);
   // caixas de fora: uma só malha por bloco, cor por instância
   const boxW = grime(new THREE.MeshLambertMaterial({ color: '#ffffff' })), boxE = new THREE.MeshBasicMaterial({ color: '#ffffff' });
   for (const [ck, o] of outBoxes) {
