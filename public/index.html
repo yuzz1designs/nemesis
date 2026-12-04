@@ -20456,7 +20456,8 @@ const WsRoomNS = {
         const again = () => { if (!alive) return; open().then(() => { retry = 0; }).catch(() => { retry++; setTimeout(again, Math.min(8000, 1000 * (retry + 1))); }); }; setTimeout(again, 1200); };
     });
     await open();
-    const ping = setInterval(() => { if (ws && ws.readyState === 1 && performance.now() - lastSend > 25000) { pend = pend || {}; pend._k = Date.now() % 1e6; flush(); } }, 5000);
+    const ping = setInterval(() => { if (ws && ws.readyState === 1 && performance.now() - lastSend > 3500) { pend = pend || {}; pend._k = Date.now() % 1e6; flush(); }
+      const now = Date.now(); let gone = false; for (const [k, q] of peers) if (now - (q.t || now) > 15000) { peers.delete(k); gone = true; } if (gone) notify(); }, 2000);
     addEventListener('beforeunload', () => { alive = false; try { ws && ws.close(); } catch (e) {} });
     return {
       name, ws: true,
@@ -20617,10 +20618,9 @@ function coopTick(dt) {
     if (r.c && p.presence.lk && JSON.stringify(p.presence.lk) !== r.c.lkKey) { const L = p.presence.lk, old = JSON.parse(r.c.lkKey || '{}');
       if (r.c.model && r.c.model.userData.cc && old.sex === L.sex && old.body === L.body && old.hair === L.hair && old.beard === L.beard && old.hairCol === L.hairCol && old.skin === L.skin) { try { ccSetOutfit(r.c.model, CC_OUTFITS[L.ofit] ? L.ofit : 'basica'); } catch (e) {} r.c.lkKey = JSON.stringify(L); }
       else { if (r.c.root.parent) r.c.root.parent.remove(r.c.root); CC_CHARS.delete(r.c); try { r.c = coopRemoteChar(p); r.c.root.visible = false; r.a = ''; } catch (e) { r.c = null; } } }
-    r.peer = p.peer; r.talk = !!p.presence.tk; r.tx = +g.x; r.ty = +g.y; r.tf = +g.f || 0; r.hp = Math.max(0, Math.min(100, +g.hp || 0)); r.name = String(p.presence.name || 'Sobrevivente').slice(0, 22); r.pc = col[p.peer] || '#e6eef5'; r.dead = !!g.dead; r.car = !!g.car;
-    // aproxima-se suavemente da última posição recebida (sem saltos), salvo teleporte
-    if (Math.hypot(r.tx - r.x, r.ty - r.y) > 12 * T) { r.x = r.tx; r.y = r.ty; } else { const k = 1 - Math.exp(-dt * 12); r.x += (r.tx - r.x) * k; r.y += (r.ty - r.y) * k; }
-    r.f += angDiff(r.tf, r.f) * (1 - Math.exp(-dt * 14));
+    r.peer = p.peer; r.talk = !!p.presence.tk; r.tx = +g.x; r.ty = +g.y; r.tf = +g.f || 0; if (g !== r.lastG) { r.lastG = g; ibPush(r, r.tx, r.ty, r.tf); } r.hp = Math.max(0, Math.min(100, +g.hp || 0)); r.name = String(p.presence.name || 'Sobrevivente').slice(0, 22); r.pc = col[p.peer] || '#e6eef5'; r.dead = !!g.dead; r.car = !!g.car;
+    // mostra-o 0,2 s atrás, entre as duas posições recebidas: anda a velocidade certa, sem arrancos nem paragens
+    { const q = ibAt(r); if (q) { r.x = q[1]; r.y = q[2]; r.f += angDiff(q[3], r.f) * (1 - Math.exp(-dt * 18)); } else { r.x = r.tx; r.y = r.ty; r.f = r.tf; } }
     const c = r.c; if (!c) continue;
     c.root.visible = !r.car && !(openSet.size > 0 && bandOf(r.y) > bandOf(player.y)); c.root.position.set(P2(r.x), RY(r.y) + elevAt(r.x, r.y), RZ(r.y)); c.root.rotation.y = -r.f;
     const an = r.dead ? 'Death' : String(g.a || 'Idle'); if (an !== r.a) { r.a = an; try { playAnim(c, c.actions && c.actions[an] ? an : 'Idle', 1, an === 'Death'); } catch (e) {} }
@@ -20672,11 +20672,16 @@ function coopZSnapshot() {
     return [z.nid, Math.round(z.x), Math.round(z.y), Math.round(((z.face % TAU) + TAU) % TAU * 100), fl, Math.max(0, ZTYPES.indexOf(z.type))]; });
 }
 // quem entra: aplica o que o anfitrião diz sobre os zombies
+const IB_D = 0.2;
+function ibPush(o, x, y, f) { const B = o.ib || (o.ib = []); const L = B[B.length - 1]; if (L && Math.hypot(x - L[1], y - L[2]) > 8 * T) B.length = 0; B.push([realTime, x, y, f]); if (B.length > 12) B.shift(); }
+function ibAt(o) { const B = o.ib; if (!B || !B.length) return null; const t = realTime - IB_D; if (t <= B[0][0]) return B[0]; const L = B[B.length - 1]; if (t >= L[0]) return L;
+  for (let i = B.length - 1; i > 0; i--) { const a = B[i - 1], b = B[i]; if (a[0] <= t) { const u = (t - a[0]) / Math.max(1e-3, b[0] - a[0]); return [t, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + angDiff(b[3], a[3]) * u]; } } return L; }
 function coopApplyZ(zs, dt) {
+  const fresh = zs && zs !== coopApplyZ.last; if (zs) coopApplyZ.last = zs;
   const now = realTime, seen = new Set();
   for (const e of zs || []) { if (!Array.isArray(e) || e.length < 6) continue; const [nid, x, y, f, fl, ti] = e; seen.add(nid); let z = PUP.get(nid);
     if (!z) { if (fl & 1) continue; z = newZombie(x, y, ZTYPES[ti] || 'normal'); z.puppet = true; z.nid = nid; z.state = 'wander'; z.dormant = false; try { z.mesh = zombieMesh(z); z.mesh.root.visible = false; } catch (err) {} zombies.push(z); PUP.set(nid, z); }
-    z.ptx = x; z.pty = y; z.pf = f / 100; z.pSeen = now;
+    z.ptx = x; z.pty = y; z.pf = f / 100; z.pSeen = now; if (fresh) ibPush(z, x, y, f / 100);
     if (z.dead) continue;
     z.state = fl & 2 ? 'chase' : 'wander'; z.down = fl & 8 ? 0.5 : 0; z.dormant = !!(fl & 16);
     if ((fl & 4) && !(z.atkAnim > 0)) { z.atkAnim = 0.35; if (z.mesh) { z.mesh.lock = 0; playAnim(z.mesh, zBig(z) ? 'Punch' : 'Idle_Attack', 1.6, true, 0.08); } }
@@ -20687,7 +20692,9 @@ function coopApplyZ(zs, dt) {
   if (zombies.some(z => !z.puppet || z.removed)) { zombies = zombies.filter(z => { if (z.puppet && !z.removed) return true; if (z.mesh && z.mesh.root && z.mesh.root.parent) z.mesh.root.parent.remove(z.mesh.root); return false; }); hordes = []; }
   // movimento suave até à posição do anfitrião
   const k = 1 - Math.exp(-dt * 10);
-  for (const z of PUP.values()) { if (z.dead || z.ptx == null || (player.zGrab && player.zGrab.z === z)) continue; if (Math.hypot(z.ptx - z.x, z.pty - z.y) > 8 * T) { z.x = z.ptx; z.y = z.pty; } else { z.x += (z.ptx - z.x) * k; z.y += (z.pty - z.y) * k; } z.face += angDiff(z.pf, z.face) * Math.min(1, dt * 12); }
+  for (const z of PUP.values()) { if (z.dead || z.ptx == null || (player.zGrab && player.zGrab.z === z)) continue; const q = ibAt(z);
+    if (q) { z.x = q[1]; z.y = q[2]; z.face += angDiff(q[3], z.face) * Math.min(1, dt * 16); continue; }
+    if (Math.hypot(z.ptx - z.x, z.pty - z.y) > 8 * T) { z.x = z.ptx; z.y = z.pty; } else { z.x += (z.ptx - z.x) * k; z.y += (z.pty - z.y) * k; } z.face += angDiff(z.pf, z.face) * Math.min(1, dt * 12); }
 }
 // eventos dos outros: cada par (quem, número) só conta uma vez
 function coopReadEvents(p, fn) { const ev = p.presence.ev; if (!Array.isArray(ev)) return; const last = coop.seen[p.peer] || 0; let mx = last;
@@ -20752,12 +20759,13 @@ function coopHSnapshot() {
   return L.slice(0, 20).map(([, e]) => [e.d.id, Math.round(e.x), Math.round(e.y), Math.round(((e.face % TAU) + TAU) % TAU * 100), (e.dead ? 1 : 0) | (e.inside ? 2 : 0) | (e.down > 0 ? 4 : 0), e.act || 0]);
 }
 function coopApplyH(hs, dt) {
-  const now = realTime; const byId = coopApplyH.m || (coopApplyH.m = new Map()); if (byId.size !== humans.length) { byId.clear(); for (const e of humans) if (e.d) byId.set(e.d.id, e); }
+  const now = realTime, fresh = hs && hs !== coopApplyH.last; if (hs) coopApplyH.last = hs; const byId = coopApplyH.m || (coopApplyH.m = new Map()); if (byId.size !== humans.length) { byId.clear(); for (const e of humans) if (e.d) byId.set(e.d.id, e); }
   for (const h of hs || []) { if (!Array.isArray(h) || h.length < 6) continue; const e = byId.get(h[0]); if (!e) continue;
-    e.cPup = true; e.ptx = h[1]; e.pty = h[2]; e.pf = h[3] / 100; e.pSeen = now; e.inside = !!(h[4] & 2); e.act = h[5] || null; if (h[4] & 4) e.down = 0.3;
+    e.cPup = true; e.ptx = h[1]; e.pty = h[2]; e.pf = h[3] / 100; e.pSeen = now; if (fresh) ibPush(e, h[1], h[2], h[3] / 100); e.inside = !!(h[4] & 2); e.act = h[5] || null; if (h[4] & 4) e.down = 0.3;
     if ((h[4] & 1) && !e.dead) { e.cHostKill = true; e.x = h[1]; e.y = h[2]; killHuman(e, 'mundo'); } }
   const k = 1 - Math.exp(-dt * 10);
   for (const e of humans) { if (!e.cPup || e.dead || e.ptx == null) continue; if (now - e.pSeen > 3) { e.cPup = false; continue; }
+    const q = ibAt(e); if (q) { e.x = q[1]; e.y = q[2]; e.face += angDiff(q[3], e.face) * Math.min(1, dt * 16); continue; }
     if (Math.hypot(e.ptx - e.x, e.pty - e.y) > 8 * T) { e.x = e.ptx; e.y = e.pty; } else { e.x += (e.ptx - e.x) * k; e.y += (e.pty - e.y) * k; } e.face += angDiff(e.pf, e.face) * Math.min(1, dt * 12); }
 }
 function coopNpcTalker(id) { for (const p of coopOthers()) if (p.presence.tk === id) return p.presence.name || 'Um amigo'; return null; }
