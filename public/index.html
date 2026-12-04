@@ -31,6 +31,8 @@
   body.gameOn #pxBtn{display:block}
   #wxBtn{position:fixed;left:calc(52px + env(safe-area-inset-left));bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;display:none;font:600 10px/1 Barlow,system-ui,sans-serif;letter-spacing:.12em;color:rgba(235,229,216,.7);background:rgba(10,10,9,.45);border:1px solid rgba(235,229,216,.18);border-radius:4px;padding:6px 8px;cursor:pointer}
   body.gameOn #wxBtn{display:block}
+  #benchBtn{position:fixed;left:calc(118px + env(safe-area-inset-left));bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;display:none;font:600 10px/1 Barlow,system-ui,sans-serif;letter-spacing:.12em;color:rgba(235,229,216,.7);background:rgba(10,10,9,.45);border:1px solid rgba(235,229,216,.18);border-radius:4px;padding:6px 8px;cursor:pointer}
+  body.gameOn:not(.driving) #benchBtn{display:block}
   #apkBtn{position:fixed;left:calc(118px + env(safe-area-inset-left));bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;display:none;font:600 10px/1 Barlow,system-ui,sans-serif;letter-spacing:.12em;color:rgba(235,229,216,.7);background:rgba(10,10,9,.45);border:1px solid rgba(235,229,216,.18);border-radius:4px;padding:6px 8px;cursor:pointer}
   #apkBtn.on{border-color:#9fb8d8;color:#c9d9ee}
   body.gameOn #apkBtn{display:none}
@@ -1286,7 +1288,7 @@
 <body class="grim">
 <canvas id="gl"></canvas>
 <div class="ts" id="tsT"></div><div class="ts" id="tsB"></div>
-<button id="pxBtn" aria-label="Modo pixel">PX</button><button id="wxBtn" aria-label="Tempo">TEMPO</button><button id="apkBtn" aria-label="Animações do pack">ANIM</button><div id="wxPanel"></div><button id="hndBtn" aria-label="Afinar a condução">AFINAR</button><div id="hndPanel"></div>
+<button id="pxBtn" aria-label="Modo pixel">PX</button><button id="wxBtn" aria-label="Tempo">TEMPO</button><button id="benchBtn" aria-label="Teste de desempenho">TESTE</button><button id="apkBtn" aria-label="Animações do pack">ANIM</button><div id="wxPanel"></div><button id="hndBtn" aria-label="Afinar a condução">AFINAR</button><div id="hndPanel"></div>
 <canvas id="pwCv" aria-hidden="true"></canvas>
 <canvas id="hud"></canvas>
 <div id="sa" style="position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)"></div>
@@ -28822,6 +28824,7 @@ addEventListener('keydown', e => { if (e.code === 'F9') { e.preventDefault(); PE
 // teste de desempenho (F10, ou ?bench=1): mede as imagens por segundo com e sem cada parte pesada e mostra uma tabela para mandar num print
 const BENCH = { on: false, auto: /[?&]bench=1\b/.test(location.search) };
 addEventListener('keydown', e => { if (e.code === 'F10') { e.preventDefault(); if (mode === 'game' && !BENCH.on) benchRun(); } });
+setTimeout(() => { const b = document.getElementById('benchBtn'); if (b) b.onclick = ev => { ev.stopPropagation(); b.blur(); if (mode === 'game' && !BENCH.on) benchRun(); }; }, 0);
 async function benchRun() {
   BENCH.on = true; const res = [], wait = ms => new Promise(r => setTimeout(r, ms));
   const box = document.createElement('div'); box.style.cssText = 'position:fixed;right:20px;top:20px;z-index:9999;min-width:380px;padding:16px 18px;background:rgba(10,11,12,.93);color:#fff;font:400 13px/1.55 ui-monospace,Menlo,monospace;white-space:pre';
