@@ -1,0 +1,55 @@
+# Constrói a app do Nemesis para Mac e Windows sempre que a pasta app/ muda (ou à mão, em Actions → App → Run workflow)
+# e põe os instaladores numa versão (Releases) do repositório.
+name: App
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/app.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install
+      - name: Construir (Intel + Apple Silicon)
+        run: npx electron-builder --mac dir --universal --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Assinar sem certificado (ad-hoc) e fazer o .dmg
+        run: |
+          APP="$(ls -d dist/mac-universal/*.app | head -1)"
+          codesign --force --deep --sign - "$APP"
+          mkdir -p out && cp -R "$APP" out/ && ln -s /Applications out/Applications
+          hdiutil create -volname Nemesis -srcfolder out -ov -format UDZO dist/Nemesis-Mac.dmg
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: app/dist/Nemesis-Mac.dmg }
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install
+      - run: npx electron-builder --win nsis --x64 --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: app/dist/Nemesis-Windows.exe }
+  release:
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-${{ github.run_number }}
+          name: Nemesis (app) ${{ github.run_number }}
+          body: Instaladores da app do Nemesis. Mac — Nemesis-Mac.dmg · Windows — Nemesis-Windows.exe
+          files: files/*
+          make_latest: true

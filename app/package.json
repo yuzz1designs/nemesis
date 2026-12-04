@@ -1,0 +1,23 @@
+{
+  "name": "nemesis",
+  "productName": "Nemesis",
+  "version": "1.0.0",
+  "description": "Project Nemesis",
+  "main": "main.js",
+  "author": "Nemesis",
+  "private": true,
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.nemesis.game",
+    "productName": "Nemesis",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "offline.html", "icon.png", "package.json"],
+    "artifactName": "Nemesis-${os}.${ext}",
+    "mac": { "category": "public.app-category.games", "icon": "icon.png", "identity": null },
+    "win": { "target": "nsis", "icon": "icon.png" },
+    "nsis": { "oneClick": true, "perMachine": false, "shortcutName": "Nemesis", "artifactName": "Nemesis-Windows.${ext}" }
+  }
+}
