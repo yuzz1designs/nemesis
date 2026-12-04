@@ -12387,7 +12387,7 @@ function cullGroup(list, meshes) {
   }
   CULL.groups.push(G); return G;
 }
-{ const _rr = renderer.render.bind(renderer); renderer.render = (sc, cam) => { if (sc === scene) { try { cullFor(cam); } catch (e) { if (!CULL.err) { CULL.err = 1; console.error('recorte', e); } } } _rr(sc, cam); }; }
+{ const _rr = renderer.render.bind(renderer); renderer.render = (sc, cam) => { if (sc === scene) { try { cullFor(cam); } catch (e) { if (!CULL.err) { CULL.err = 1; console.error('recorte', e); } } } _rr(sc, cam); if (sc === scene && cam === camera && typeof PERF !== 'undefined' && PERF.on) { PERF.calls = renderer.info.render.calls; PERF.tris = renderer.info.render.triangles; } }; }
 function cullFor(cam) {
   if (CULL.prune) { CULL.prune = false; CULL.groups = CULL.groups.filter(g => !g.gone); }
   if (!CULL.on) { for (const G of CULL.groups) if (G.vis !== G.n) { const dst = G.meshes[0].instanceMatrix.array; dst.set(G.src); for (const im of G.meshes) { im.count = G.n; if (im !== G.meshes[0]) im.instanceMatrix.array.set(G.src); im.instanceMatrix.clearUpdateRanges && im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; } G.vis = G.n; G.dirty = true; } return; }
@@ -28807,6 +28807,19 @@ function qualTick(ms) {
   let L = QUAL.lvl; if (avg > 24 && L < QUAL.LV.length - 1) L++; else if (avg < 14 && L > 0) L--;
   if (L !== QUAL.lvl) { QUAL.lvl = L; QUAL.sh = QUAL.LV[L][1]; }
 }
+// contador de desempenho (F9 ou ?perf=1): imagens por segundo e onde vai o tempo de cada imagem
+const PERF = { on: /[?&]perf=1\b/.test(location.search), t: 0, n: 0, last: null, el: null };
+addEventListener('keydown', e => { if (e.code === 'F9') { e.preventDefault(); PERF.on = !PERF.on; if (!PERF.on && PERF.el) PERF.el.style.display = 'none'; } });
+function perfTick(dt) {
+  if (!PERF.on) return; PERF.t += dt; PERF.n++; if (PERF.t < 0.5) return;
+  const cur = { step: PROF.step, r3d: PROF.r3d, gl: PROF.gl, hud: PROF.hud, n: PROF.n, sub: { ...PROF.sub } }, L = PERF.last || cur; PERF.last = cur;
+  const n = Math.max(1, cur.n - L.n), f = k => ((cur[k] - L[k]) / n).toFixed(1), subs = Object.keys(cur.sub).map(k => [k, ((cur.sub[k] - (L.sub[k] || 0)) / n)]).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  if (!PERF.el) { PERF.el = document.createElement('div'); PERF.el.style.cssText = 'position:fixed;left:10px;bottom:46px;z-index:9998;padding:8px 10px;background:rgba(10,11,12,.86);color:#fff;font:400 12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none'; document.body.appendChild(PERF.el); }
+  const ri = { calls: PERF.calls || 0, triangles: PERF.tris || 0 }, ua = navigator.userAgent, br = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Firefox\//.test(ua) ? 'Firefox' : '?';
+  PERF.el.style.display = 'block';
+  PERF.el.textContent = `${(PERF.n / PERF.t).toFixed(0)} fps · ${br} · ${innerWidth}×${innerHeight} @${devicePixelRatio}x\nlógica ${f('step')} ms · cena ${f('r3d')} ms · gpu ${f('gl')} ms · hud ${f('hud')} ms\n${subs.map(([k, v]) => k + ' ' + v.toFixed(1)).join(' · ')}\n${ri.calls} desenhos · ${(ri.triangles / 1000).toFixed(0)}k triângulos · ${zombies ? zombies.filter(z => !z.dead).length : 0} zombies\n${GPU_NAME.slice(0, 70)}`;
+  PERF.t = 0; PERF.n = 0;
+}
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = (now - last) / 1000; last = now;
@@ -28835,6 +28848,7 @@ function frame(now) {
   const t2 = performance.now();
   if (mode === 'game') drawHUD(); else { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, VW, VH); }
   const t3 = performance.now(); PROF.step += t1 - t0; PROF.r3d += t2 - t1 - PROF._gl; PROF.gl += PROF._gl; PROF.hud += t3 - t2; PROF.n++; PROF._gl = 0;
+  perfTick(dt);
   fpsAcc += dt; fpsN++; if (fpsAcc > 1) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
 }
 document.addEventListener('visibilitychange', () => { last = performance.now(); });
