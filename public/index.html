@@ -10627,6 +10627,14 @@ function updateZombies(dt) {
 // ================================================================== 3D: cena
 const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: false, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false;
+// o Chrome sem aceleração gráfica desenha o 3D com o processador (SwiftShader): fica tão lento que a página parece encravada. Avisa como ligar.
+const GPU_NAME = (() => { try { const gl = renderer.getContext(), ex = gl.getExtension('WEBGL_debug_renderer_info'); return String(ex ? gl.getParameter(ex.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); } catch (e) { return ''; } })();
+const SOFT_GPU = /swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/i.test(GPU_NAME);
+if (SOFT_GPU) { const el = document.createElement('div'); el.id = 'softGpu';
+  el.innerHTML = '<b>O jogo está a correr sem a placa gráfica</b> e por isso vai ficar muito lento ou encravar.<br>No Chrome: <b>Definições → Sistema → Usar aceleração gráfica quando disponível</b> (ligado), depois <b>Reiniciar</b>.<button aria-label="Fechar">×</button>';
+  el.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9999;max-width:560px;padding:12px 40px 12px 16px;background:rgba(10,11,12,.94);color:#fff;font:400 14px/1.45 Barlow,system-ui,sans-serif;border-left:2px solid #fff';
+  el.querySelector('button').style.cssText = 'position:absolute;right:8px;top:8px;background:none;border:0;color:#fff;font-size:20px;cursor:pointer';
+  el.querySelector('button').onclick = () => el.remove(); (document.body ? document.body.appendChild(el) : addEventListener('DOMContentLoaded', () => document.body.appendChild(el))); console.warn('GPU por software:', GPU_NAME); }
 let frameNo = 0;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -28963,7 +28971,7 @@ async function start() {
     camTarget.set(P2(player.x), RY(player.y), RZ(player.y)); updateGround(true); lsBar(0.7); await lsFrame();
     // pré-aquecer: compila os shaders de tudo o que está na cena e manda as texturas para a placa, com o ecrã de carregamento por cima
     mode = 'game'; running = false;
-    try { render3D(1 / 60); renderer.compile(scene, camera); } catch (e) {} lsBar(0.85); await lsFrame();
+    try { render3D(1 / 60); if (!SOFT_GPU) renderer.compile(scene, camera); } catch (e) {} lsBar(0.85); await lsFrame();
     for (let i = 0; i < 3; i++) { try { render3D(1 / 60); } catch (e) {} await lsFrame(); } lsBar(1);
     const minT = 4200 - (performance.now() - lsT0); if (minT > 0) await new Promise(r => setTimeout(r, minT));
   } catch (e) { console.error(e); }
