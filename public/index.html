@@ -5252,6 +5252,10 @@ function spawnEverything(sd) {
   makeDoorsForWorld();
   setupLoot();
   placeWorldBenches(mulberry(sd * 17 + 9));
+  // menos 10% das carcaças nas ruas (a escolha vem da posição, por isso é igual em todos os jogos do coop); nunca as que podem passar a andar
+  cars = cars.filter(c => c.drivable || c.mil || c.burnt || c.priVan || c.rebel || c.fixId || c.rv || c.bike || c.police || c.boat || c.horse || c.semi
+    || (c.style === 'model' && hash(Math.round(c.x) + 17, Math.round(c.y) + 3) < CAR_CFG.extraDrivable) || (CAR70_SIZE[c.style] && hash(Math.round(c.x) + 23, Math.round(c.y) + 5) < CAR_CFG.extraDrivable * 1.6)
+    || hash(Math.round(c.x) + 41, Math.round(c.y) + 11) >= 0.1);
   setupContainers(mulberry(sd * 13 + 5)); try { seedClothesTest(); } catch (err) { console.error('roupa de teste', err); }
   try { secretsLink(mulberry(sd * 31 + 7)); } catch (err) { console.error('segredos2', err); }
   placeProps(rnd);
@@ -13909,7 +13913,13 @@ function updateBoat(c, dt) {
   // salpicos quando a pá entra na água
   if (on && Math.cos(ph) > 0 && Math.cos(ph - dt * 4.6) <= 0) sfx('swing', 0.12);
 }
+// carcaças paradas dos modelos de 70 e militares: 24-39 peças cada; passam a 1 por material (a mesma imagem, muito menos desenhos)
 function makeCarMesh(c) {
+  const g = makeCarMesh0(c);
+  if (g && !c.drivable && !g.userData.flat && (c.mil || c.style === 'sedan70' || c.style === 'jeep4x4')) { try { const fg = flattenGroup(g); fg.userData.flat = true; if (g.parent) g.parent.remove(g); carGroup.add(fg); return fg; } catch (e) { console.error('carcaça', e); } }
+  return g;
+}
+function makeCarMesh0(c) {
   if (c.dmgHits && c.dmgHits.length && !makeCarMesh.inner) { makeCarMesh.inner = true; let g; try { g = makeCarMesh(c); c.mesh = g; c.dmg = null; carDmgReplay(c); } finally { makeCarMesh.inner = false; } return g; }
   if (c.rv) return rvMesh(c);
   if (c.boat) return boatMesh(c);
@@ -13962,6 +13972,8 @@ function makeCarMesh(c) {
     D('#c9b98a', 0.04, 0.03, Wd * 0.5, L * 0.12, top - 0.05, 0);
   }
   if (!c.drivable) g.rotation.z = (hash(Math.round(c.x), 7) - 0.5) * 0.05;
+  // carcaça parada: as 10-15 peças do modelo passam a 1 por material (muitas menos ordens de desenho; o aspeto é o mesmo)
+  if (!c.drivable) { try { const fg = flattenGroup(g); carGroup.add(fg); return fg; } catch (e) { console.error('carcaça', e); } }
   carGroup.add(g);
   return g;
 }
