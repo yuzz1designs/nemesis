@@ -28826,17 +28826,22 @@ const BENCH = { on: false, auto: /[?&]bench=1\b/.test(location.search) };
 addEventListener('keydown', e => { if (e.code === 'F10') { e.preventDefault(); if (mode === 'game' && !BENCH.on) benchRun(); } });
 setTimeout(() => { const b = document.getElementById('benchBtn'); if (b) b.onclick = ev => { ev.stopPropagation(); b.blur(); if (mode === 'game' && !BENCH.on) benchRun(); }; }, 0);
 async function benchRun() {
-  BENCH.on = true; const res = [], wait = ms => new Promise(r => setTimeout(r, ms));
+  BENCH.on = true; BENCH.parts = ''; const res = [], wait = ms => new Promise(r => setTimeout(r, ms));
   const box = document.createElement('div'); box.style.cssText = 'position:fixed;right:20px;top:20px;z-index:9999;min-width:380px;padding:16px 18px;background:rgba(10,11,12,.93);color:#fff;font:400 13px/1.55 ui-monospace,Menlo,monospace;white-space:pre';
   document.body.appendChild(box); const ua = navigator.userAgent, br = /Electron\//.test(ua) ? 'App' : /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '?';
   const head = `TESTE DE DESEMPENHO — não mexas\n${br} · ${innerWidth}×${innerHeight} @${devicePixelRatio}x · ${PIX.on ? 'pixel' : 'liso'}\n${GPU_NAME.slice(0, 60)}\n`;
-  const show = (now) => { box.textContent = head + '\n' + res.map(([l, f, w]) => `${l.padEnd(28)} ${f.toFixed(0).padStart(3)} fps   pior ${w.toFixed(0)} ms`).join('\n') + (now ? `\n${now}…` : '\n\nManda um print disto.  (Esc fecha)'); };
+  const show = (now) => { box.textContent = head + (BENCH.parts || '') + '\n' + res.map(([l, f, w]) => `${l.padEnd(28)} ${f.toFixed(0).padStart(3)} fps   pior ${w.toFixed(0)} ms`).join('\n') + (now ? `\n${now}…` : '\n\nManda um print disto.  (Esc fecha)'); };
   const measure = async (label, settle = 1500, ms = 4000) => { show(label); await wait(settle); let n = 0, worst = 0; const t0 = performance.now(); let last = t0;
     await new Promise(r => { const f = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; n++; if (now - t0 < ms) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); });
     res.push([label, n / ((last - t0) / 1000), worst]); };
   const remat = () => scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
   try {
+    const p0 = { step: PROF.step, r3d: PROF.r3d, gl: PROF.gl, hud: PROF.hud, n: PROF.n, sub: { ...PROF.sub } };
     await measure('Normal', 800);
+    { const n = Math.max(1, PROF.n - p0.n), f = k => ((PROF[k] - p0[k]) / n).toFixed(1), subs = Object.keys(PROF.sub).map(k => [k, (PROF.sub[k] - (p0.sub[k] || 0)) / n]).sort((a, b) => b[1] - a[1]).slice(0, 8);
+      BENCH.parts = `\npor imagem: lógica ${f('step')} · cena ${f('r3d')} · gpu ${f('gl')} · hud ${f('hud')} ms\n${subs.map(([k, v]) => k + ' ' + v.toFixed(1)).join(' · ')}\n`; }
+    { const was = running; running = false; await measure('Jogo parado (só desenho)', 800); running = was; }
+    if (!PIX.on) { pixToggle(); await measure('Modo pixel', 2500); pixToggle(); await wait(1500); }
     const ts = [...document.querySelectorAll('.ts')]; ts.forEach(e => e.style.visibility = 'hidden'); await measure('Sem desfoque nas bordas'); ts.forEach(e => e.style.visibility = '');
     hudCanvas.style.visibility = 'hidden'; await measure('Sem interface (HUD)'); hudCanvas.style.visibility = '';
     renderer.shadowMap.enabled = false; remat(); await measure('Sem sombras', 3000); renderer.shadowMap.enabled = true; remat();
