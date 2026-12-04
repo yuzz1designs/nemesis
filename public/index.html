@@ -12374,6 +12374,22 @@ function addInstances(model, mats, cast = true, group = instGroup, out = null, c
 // Antes de cada render da cena, cada bloco fica só com as instâncias que tocam a vista da câmara ou a da sombra do sol
 // (o resto não aparece nem projeta sombra para dentro do ecrã), por isso a imagem é exatamente a mesma.
 const CULL = { groups: [], on: true, idx: new Int32Array(8192), idx2: new Int32Array(8192), fr: new THREE.Frustum(), frS: new THREE.Frustum(), m: new THREE.Matrix4(), sph: new THREE.Sphere(), stamp: 0 };
+// raio contra um bloco de instâncias: primeiro uma conta barata com a esfera de cada instância; só as que o raio atravessa vão ao teste a sério
+// (os blocos são grandes, e o teste a sério a todas custava vários ms por imagem na verificação de paredes à frente do boneco)
+const CRC = { rc0: THREE.InstancedMesh.prototype.raycast, inv: new THREE.Matrix4(), ray: new THREE.Ray(), idx: new Int32Array(1024) };
+function cullRaycast(r, out) {
+  const G = this.userData.cg; if (!G) return CRC.rc0.call(this, r, out);
+  CRC.inv.copy(this.matrixWorld).invert(); const ray = CRC.ray.copy(r.ray).applyMatrix4(CRC.inv), o = ray.origin, d = ray.direction, far = r.far, C = G.cen, R = G.rad;
+  let k = 0, I = CRC.idx;
+  for (let i = 0; i < G.n; i++) { const dx = C[i * 3] - o.x, dy = C[i * 3 + 1] - o.y, dz = C[i * 3 + 2] - o.z, rr = R[i], t = dx * d.x + dy * d.y + dz * d.z; if (t < -rr || t > far + rr) continue;
+    const qx = dx - d.x * t, qy = dy - d.y * t, qz = dz - d.z * t; if (qx * qx + qy * qy + qz * qz > rr * rr) continue; if (k >= I.length) { const J = new Int32Array(I.length * 2); J.set(I); I = CRC.idx = J; } I[k++] = i; }
+  if (!k) return;
+  const tmp = G.rtmp && G.rtmp.length >= k * 16 ? G.rtmp : (G.rtmp = new Float32Array(Math.max(k, 8) * 16)), src = G.src;
+  for (let j = 0; j < k; j++) { const a2 = I[j] * 16, b2 = j * 16; for (let q = 0; q < 16; q++) tmp[b2 + q] = src[a2 + q]; }
+  const c = this.count, gm = this.getMatrixAt, n0 = out.length; this.count = k; this.getMatrixAt = (i, M) => M.fromArray(tmp, i * 16);
+  try { CRC.rc0.call(this, r, out); } finally { this.count = c; this.getMatrixAt = gm; }
+  for (let q = n0; q < out.length; q++) if (out[q].instanceId != null) out[q].instanceId = I[out[q].instanceId];
+}
 function cullGroup(list, meshes) {
   const n = list.length, src = new Float32Array(n * 16), cen = new Float32Array(n * 3), rad = new Float32Array(n);
   // esfera que envolve todas as partes do modelo (em coordenadas do modelo)
@@ -12385,7 +12401,7 @@ function cullGroup(list, meshes) {
     im.onBeforeShadow = function () { if (CULL.on) this.count = (G.nm || 0) + (G.ns || 0); }; im.onAfterShadow = function () { if (CULL.on) this.count = G.nm || 0; };
     im.setMatrixAt = function (i, M) { M.toArray(G.src, i * 16); G.dirty = true; };
     im.getMatrixAt = function (i, M) { return M.fromArray(G.src, i * 16); };
-    const rc0 = THREE.InstancedMesh.prototype.raycast; im.raycast = function (r, out) { const a = this.instanceMatrix.array, c = this.count; this.instanceMatrix.array = G.src; this.count = G.n; try { rc0.call(this, r, out); } finally { this.instanceMatrix.array = a; this.count = c; } };
+    im.raycast = cullRaycast;
   }
   CULL.groups.push(G); return G;
 }
@@ -19382,7 +19398,7 @@ function render3D(dt) {
   // jogador
   playerChar.root.visible = (!p.inCar || !!p.inCar.boat || !!p.inCar.horse || !!p.inCar.bike || openCar(p.inCar)) && !(CINE.on && CINE.invis);
   if (playerChar.sil) {
-    _t = performance.now(); if (--silT <= 0) { silT = 3; silRoofs.clear(); silOcc = !p.inCar && !p.tower && !p.climb && p.alive && playerOccluded(P2(p.x), RY(p.y) + (p.stairH || 0) + elevAt(p.x, p.y), RZ(p.y)); }
+    _t = performance.now(); if (--silT <= 0) { silT = 6; silRoofs.clear(); silOcc = !p.inCar && !p.tower && !p.climb && p.alive && playerOccluded(P2(p.x), RY(p.y) + (p.stairH || 0) + elevAt(p.x, p.y), RZ(p.y)); }
     for (const [m, o] of playerChar.sil) m.visible = silOcc && o.visible && playerChar.root.visible; PROF.sub.sil = (PROF.sub.sil || 0) + performance.now() - _t; _t = performance.now();
   }
   const pm = dist(p.x, p.y, p.lx, p.ly);
@@ -19485,7 +19501,7 @@ function render3D(dt) {
   frameNo++;
   // a conduzir, a sombra tem de acompanhar o carro a cada frame (senão fica para trás e treme)
   flash.shadow.autoUpdate = flash.intensity > 0.01;   // lanterna apagada: a sombra dela não se volta a desenhar (era uma passagem inteira da cena por nada)
-  renderer.shadowMap.needsUpdate = (PIX.on ? frameNo % QUAL.sh === 0 : frameNo % 2 === 0) || !!(p.inCar && Math.abs(p.inCar.speed) > 2) || cars.some(c => c.rv && Math.abs(c.speed) > 2);
+  renderer.shadowMap.needsUpdate = frameNo % QUAL.sh === 0 || !!(p.inCar && Math.abs(p.inCar.speed) > 2) || cars.some(c => c.rv && Math.abs(c.speed) > 2);
   const tg = performance.now();
   if (dlg && frameNo % 2 === 0) portraitRender();
   if (mode === 'game' && POST.on) postRender(); else renderer.render(scene, mode === 'base' ? droneCam : camera);
@@ -28842,7 +28858,7 @@ async function benchRun() {
   const remat = () => scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
   try {
     const p0 = { step: PROF.step, r3d: PROF.r3d, gl: PROF.gl, hud: PROF.hud, n: PROF.n, sub: { ...PROF.sub } };
-    await measure('Normal', 800);
+    await measure('Normal', 3500);
     { const n = Math.max(1, PROF.n - p0.n), f = k => ((PROF[k] - p0[k]) / n).toFixed(1), subs = Object.keys(PROF.sub).map(k => [k, (PROF.sub[k] - (p0.sub[k] || 0)) / n]).sort((a, b) => b[1] - a[1]).slice(0, 8);
       BENCH.parts = `\npor imagem: lógica ${f('step')} · cena ${f('r3d')} · gpu ${f('gl')} · hud ${f('hud')} ms\n${subs.map(([k, v]) => k + ' ' + v.toFixed(1)).join(' · ')}\n`; }
     { const was = running; running = false; await measure('Jogo parado (só desenho)', 800); running = was; }
