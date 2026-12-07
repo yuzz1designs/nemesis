@@ -10626,10 +10626,12 @@ function updateZombies(dt) {
       else hurtPlayer(t.dmg, z);
     }
   }
-  for (let i = 0; i < zombies.length; i++) {
-    const a = zombies[i]; if (a.dead || a.sleeping || a.hiddenDay) continue;
-    for (let j = i + 1; j < zombies.length; j++) {
-      const b = zombies[j]; if (b.dead || b.sleeping) continue;
+  // empurrões entre zombies: só entre os acordados (antes cada acordado comparava-se com os ~600 do mapa todo, a cada imagem)
+  const AW = updateZombies.aw || (updateZombies.aw = []); AW.length = 0; for (const z of zombies) if (!z.dead && !z.sleeping) AW.push(z);
+  for (let i = 0; i < AW.length; i++) {
+    const a = AW[i]; if (a.hiddenDay) continue;
+    for (let j = i + 1; j < AW.length; j++) {
+      const b = AW[j];
       const dx = b.x - a.x, dy = b.y - a.y, rr = a.r + b.r;
       if (Math.abs(dx) > rr || Math.abs(dy) > rr) continue;
       const d = Math.hypot(dx, dy) || 0.01;
@@ -10637,7 +10639,7 @@ function updateZombies(dt) {
     }
     if (!p.inCar && p.alive && !(p.zGrab && p.zGrab.z === a)) { const dx = p.x - a.x, dy = p.y - a.y, rr = a.r + p.r, d = Math.hypot(dx, dy) || 0.01; if (d < rr) moveEntity(a, -dx / d * (rr - d), -dy / d * (rr - d)); }   // o que está montado em ti não é empurrado para fora
   }
-  zombies = zombies.filter(z => !z.dead);
+  { let w = 0; for (let i = 0; i < zombies.length; i++) { const z = zombies[i]; if (!z.dead) zombies[w++] = z; } zombies.length = w; }   // tira os mortos sem criar uma lista nova a cada imagem
   bossTick(dt); bossBar();
   }
   }
@@ -10694,7 +10696,7 @@ function pixApply(save) {
   if (typeof POST !== 'undefined' && POST.rt) { POST.rt.depthTexture.dispose(); POST.rt.dispose(); POST.rt = null; }
 }
 function pixToggle() { PIX.on = !PIX.on; pixApply(true); if (typeof msg === 'function') msg(PIX.on ? 'Modo pixel ligado (O para desligar)' : 'Modo pixel desligado (O para ligar)', 1.8); }
-const ZOOM_MAX = 1.7, zoomMin = () => (typeof inv !== 'undefined' && hasItem('binoculos')) ? 0.4 : 0.6, zoomBy = k => { camZoomT = clamp(camZoomT * k, zoomMin(), ZOOM_MAX); };
+const ZOOM_MAX = LEVE.on ? 1.15 : 1.7, zoomMin = () => (typeof inv !== 'undefined' && hasItem('binoculos')) ? 0.4 : 0.6, zoomBy = k => { camZoomT = clamp(camZoomT * k, zoomMin(), ZOOM_MAX); };
 let camTarget = new THREE.Vector3();
 
 const hemi = new THREE.HemisphereLight('#b9c6d8', '#4a4636', 1.1); scene.add(hemi);
@@ -13202,7 +13204,8 @@ function buildProps() {
   // blocos de instâncias grandes: o recorte fino (CULL) já tira o que não se vê, por isso blocos maiores = muito menos ordens de desenho à placa
   // (o tamanho tem de dividir a altura de um andar, para nenhum bloco ficar com metade num andar e metade noutro)
   const ICS = [112, 96, 80, 64, 56, 48, 32].find(c => MH0 % c === 0) || 16;
-  for (const [k, mats] of Object.entries(byModel)) if (models[k]) addInstances(models[k], mats, !NO_SHADOW.has(k) && !k.startsWith('F:'), instGroup, null, ICS);
+  const LEVE_SKIP = new Set(['grass1', 'grass2', 'weed', 'flowers', 'vine', 'v_ervas_altas', 'v_ervas_secas', 'v_feto', 'v_cogumelos', 'v_hera_modular', 'v_cepo', 'v_tronco_caido']);
+  for (const [k, mats] of Object.entries(byModel)) if (models[k] && !(LEVE.on && LEVE_SKIP.has(k))) addInstances(models[k], mats, !NO_SHADOW.has(k) && !k.startsWith('F:'), instGroup, null, ICS);
   for (const [col, mats] of Object.entries(boxesByCol)) addInstances({ parts: [{ geo: boxGeo, mat: col[0] === '!' ? new THREE.MeshBasicMaterial({ color: col.slice(1) }) : lam(col) }] }, mats, col[0] !== '!', instGroup, null, ICS);
   // caixas de fora: uma só malha por bloco, cor por instância
   const boxW = grime(new THREE.MeshLambertMaterial({ color: '#ffffff' })), boxE = new THREE.MeshBasicMaterial({ color: '#ffffff' });
@@ -23214,7 +23217,7 @@ function resize() {
   hudCanvas.width = Math.round(VW * dpr); hudCanvas.height = Math.round(VH * dpr);
   hudCanvas.style.width = VW + 'px'; hudCanvas.style.height = VH + 'px';
   readSafeArea();
-  vhBase = clamp(4.5 * (420 / VH) ** 0.15, 3.9, 5.6); viewHalfH = vhBase * camZoom;
+  vhBase = clamp(4.5 * (420 / VH) ** 0.15, 3.9, 5.6) * (LEVE.on ? 0.82 : 1); viewHalfH = vhBase * camZoom;
   const aspect = VW / VH;
   camera.left = -viewHalfH * aspect; camera.right = viewHalfH * aspect; camera.top = viewHalfH; camera.bottom = -viewHalfH;
   camera.updateProjectionMatrix();
@@ -23229,7 +23232,7 @@ function step(dt) {
   updateBases(gdt); for (const c of cars) if (c.horse) horseNeeds(c, gdt);
   readInput(); if (!running) { input.mx = input.my = 0; input.attack = false; input.run = false; input.aim = false; }
   if (dlg || player.petT > 0 || player.workT > 0) { input.mx = input.my = 0; input.attack = false; input.run = false; }
-  pathBudget = 8;
+  pathBudget = LEVE.on ? 3 : 8;   // modo leve: menos caminhos calculados por imagem (os zombies esperam um bocadinho mais para recalcular)
   let tq = performance.now();
   if (CINE.on) cineInput(dt);
   if (player.alive) updatePlayer(dt, gdt);
