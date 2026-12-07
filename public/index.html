@@ -33,6 +33,8 @@
   body.gameOn #wxBtn{display:block}
   #benchBtn{position:fixed;left:calc(118px + env(safe-area-inset-left));bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;display:none;font:600 10px/1 Barlow,system-ui,sans-serif;letter-spacing:.12em;color:rgba(235,229,216,.7);background:rgba(10,10,9,.45);border:1px solid rgba(235,229,216,.18);border-radius:4px;padding:6px 8px;cursor:pointer}
   body.gameOn:not(.driving) #benchBtn{display:block}
+  #leveBtn{position:fixed;left:calc(176px + env(safe-area-inset-left));bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;display:none;font:600 10px/1 Barlow,system-ui,sans-serif;letter-spacing:.12em;color:rgba(235,229,216,.7);background:rgba(10,10,9,.45);border:1px solid rgba(235,229,216,.18);border-radius:4px;padding:6px 8px;cursor:pointer}
+  body.gameOn:not(.driving) #leveBtn{display:block}
   #apkBtn{position:fixed;left:calc(118px + env(safe-area-inset-left));bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;display:none;font:600 10px/1 Barlow,system-ui,sans-serif;letter-spacing:.12em;color:rgba(235,229,216,.7);background:rgba(10,10,9,.45);border:1px solid rgba(235,229,216,.18);border-radius:4px;padding:6px 8px;cursor:pointer}
   #apkBtn.on{border-color:#9fb8d8;color:#c9d9ee}
   body.gameOn #apkBtn{display:none}
@@ -1288,7 +1290,7 @@
 <body class="grim">
 <canvas id="gl"></canvas>
 <div class="ts" id="tsT"></div><div class="ts" id="tsB"></div>
-<button id="pxBtn" aria-label="Modo pixel">PX</button><button id="wxBtn" aria-label="Tempo">TEMPO</button><button id="benchBtn" aria-label="Teste de desempenho">TESTE</button><button id="apkBtn" aria-label="Animações do pack">ANIM</button><div id="wxPanel"></div><button id="hndBtn" aria-label="Afinar a condução">AFINAR</button><div id="hndPanel"></div>
+<button id="pxBtn" aria-label="Modo pixel">PX</button><button id="wxBtn" aria-label="Tempo">TEMPO</button><button id="benchBtn" aria-label="Teste de desempenho">TESTE</button><button id="leveBtn" aria-label="Modo leve">LEVE</button><button id="apkBtn" aria-label="Animações do pack">ANIM</button><div id="wxPanel"></div><button id="hndBtn" aria-label="Afinar a condução">AFINAR</button><div id="hndPanel"></div>
 <canvas id="pwCv" aria-hidden="true"></canvas>
 <canvas id="hud"></canvas>
 <div id="sa" style="position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)"></div>
@@ -10479,6 +10481,13 @@ function hordeTick(dt) {
 // zombies dentro da fortaleza de Namibi (só no rés-do-chão do mundo de cima)
 const oilIn = (x, y, m = 3) => !!OIL && x >= OIL.x0 - m && x <= OIL.x0 + OIL.w + m && y >= OIL.y0 - m && y <= OIL.y0 + OIL.h + m;
 const namFortZ = z => !z.boss && z.y < MH0 * T && ((WX && (fortIn(z.x / T, z.y / T, 0.5) || oilIn(z.x / T, z.y / T))) || priIn(z.x / T, z.y / T));
+// zombies longe (e que não andam atrás de ninguém) pensam de 2 em 2 imagens, ou 3 em 3 no modo leve, com o tempo todo de uma vez
+function zLod(z, dp, dt) {
+  const k = LEVE.on ? 3 : 2, r = LEVE.on ? 600 : 900;
+  if (dp < r || z.state === 'chase' || z.boss || z.grabbed || z.cHold) { if (z.lacc) { const a = z.lacc + dt; z.lacc = 0; return Math.min(a, 0.1); } return dt; }
+  z.lacc = (z.lacc || 0) + dt; if (z.lph === undefined) z.lph = (Math.random() * 6) | 0;
+  if ((frameNo + z.lph) % k) return -1; const a = Math.min(z.lacc, 0.12); z.lacc = 0; return a;
+}
 function updateZombies(dt) {
   // os que entram pelo portão sem vir atrás de ti (hordas, vaguear) somem quando não estás a olhar: Namibi é sítio de conversa
   if (WX && (frameNo % 30) === 0) zombies = zombies.filter(z => { if (z.dead || !namFortZ(z) || (z.state === 'chase' && dist(z.x, z.y, player.x, player.y) < 500)) return true; if (z.mesh && z.mesh.root && z.mesh.root.parent) z.mesh.root.parent.remove(z.mesh.root); if (z.horde && z.horde.members) z.horde.members = z.horde.members.filter(q => q !== z); return false; });
@@ -10502,6 +10511,8 @@ function updateZombies(dt) {
     const t = ZT[z.type], dp = dist(z.x, z.y, tgt.x, tgt.y);
     z.sleeping = dp > 1300 && !z.boss && !(coop.inGame && coop.host && REMOTE.size && (coopNearRemote(z) || { d: 1e9 }).d < 1300) && !(RV.inside && RV.car && Math.abs(z.x - RV.car.x) < 14 * T && Math.abs(z.y - RV.car.y) < 14 * T);
     if (z.sleeping) { if (z.state === 'chase') z.state = 'wander'; continue; }
+    const zdt = zLod(z, dp, dt); if (zdt < 0) continue;
+    { const dt = zdt;
     if (z.dormant) {
       // meio adormecido: não se mexe, vê mal e demora muito a reagir
       z.vt -= dt;
@@ -10628,14 +10639,21 @@ function updateZombies(dt) {
   }
   zombies = zombies.filter(z => !z.dead);
   bossTick(dt); bossBar();
-}
+  }
+  }
 
 // ================================================================== 3D: cena
 const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: false, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false;
+renderer.debug.checkShaderErrors = false;   // não pede o relatório de cada shader (obrigava a esperar que cada um ficasse pronto: carregamento muito mais lento em PCs fracos)
 // o Chrome sem aceleração gráfica desenha o 3D com o processador (SwiftShader): fica tão lento que a página parece encravada. Avisa como ligar.
 const GPU_NAME = (() => { try { const gl = renderer.getContext(), ex = gl.getExtension('WEBGL_debug_renderer_info'); return String(ex ? gl.getParameter(ex.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); } catch (e) { return ''; } })();
 const SOFT_GPU = /swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/i.test(GPU_NAME);
+// MODO LEVE: para computadores fracos (placas integradas antigas). Sem sombras, sem cantos escurecidos, píxeis maiores, zombies e animações ao longe mais baratos.
+// Liga-se sozinho quando a placa é fraca; o botão LEVE no canto troca e fica guardado.
+const WEAK_GPU = SOFT_GPU || /Intel\(R\) (HD|UHD) Graphics|Intel HD Graphics|Intel\(R\) Iris\(TM\) Graphics [56]|Mali|Adreno|PowerVR|GeForce (9|[0-9]{3}M)\b|Radeon\(TM\) R[2-5]/i.test(GPU_NAME);
+const LEVE = { on: (() => { try { const v = localStorage.getItem('nemesis.leve'); return v === '1' || (v !== '0' && WEAK_GPU); } catch (e) { return WEAK_GPU; } })() };
+if (LEVE.on) renderer.shadowMap.enabled = false;
 if (SOFT_GPU) { const el = document.createElement('div'); el.id = 'softGpu';
   el.innerHTML = '<b>O jogo está a correr sem a placa gráfica</b> e por isso vai ficar muito lento ou encravar.<br>No Chrome: <b>Definições → Sistema → Usar aceleração gráfica quando disponível</b> (ligado), depois <b>Reiniciar</b>.<br><span style="opacity:.6;font-size:12px">Placa detetada: ' + GPU_NAME.replace(/[<>&]/g, '') + '</span><button aria-label="Fechar">×</button>';
   el.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9999;max-width:560px;padding:12px 40px 12px 16px;background:rgba(10,11,12,.94);color:#fff;font:400 14px/1.45 Barlow,system-ui,sans-serif;border-left:2px solid #fff';
@@ -10665,6 +10683,7 @@ let viewHalfH = 6.2, renderScale = 0.5, vhBase = 6.2, camZoom = 1, camZoomT = 1;
 // resolução dinâmica (sem o modo pixel): se os frames passam de ~18 ms baixa um pouco a resolução (suavizada); se sobra tempo volta a subir
 const DRS = { s: 1 };   // modo normal = qualidade máxima: resolução nativa do ecrã (até 2× nos ecrãs retina), MSAA, sombras 2048 a cada frame
 const PIX = { on: (() => { try { return localStorage.getItem('nemesis.pix') !== '0'; } catch (e) { return true; } })(), size: 2 };
+if (LEVE.on) { PIX.on = true; PIX.size = 3; }
 function pixApply(save) {
   renderScale = PIX.on ? 1 / ((typeof dpr === 'number' && dpr ? dpr : 1) * PIX.size) : DRS.s;
   document.body.classList.toggle('pix', PIX.on);
@@ -19410,7 +19429,7 @@ function render3D(dt) {
   // jogador
   playerChar.root.visible = (!p.inCar || !!p.inCar.boat || !!p.inCar.horse || !!p.inCar.bike || openCar(p.inCar)) && !(CINE.on && CINE.invis);
   if (playerChar.sil) {
-    _t = performance.now(); if (--silT <= 0) { silT = 6; silRoofs.clear(); silOcc = !p.inCar && !p.tower && !p.climb && p.alive && playerOccluded(P2(p.x), RY(p.y) + (p.stairH || 0) + elevAt(p.x, p.y), RZ(p.y)); }
+    _t = performance.now(); if (--silT <= 0) { silT = LEVE.on ? 12 : 6; silRoofs.clear(); silOcc = !p.inCar && !p.tower && !p.climb && p.alive && playerOccluded(P2(p.x), RY(p.y) + (p.stairH || 0) + elevAt(p.x, p.y), RZ(p.y)); }
     for (const [m, o] of playerChar.sil) m.visible = silOcc && o.visible && playerChar.root.visible; PROF.sub.sil = (PROF.sub.sil || 0) + performance.now() - _t; _t = performance.now();
   }
   const pm = dist(p.x, p.y, p.lx, p.ly);
@@ -19461,7 +19480,7 @@ function render3D(dt) {
     z.mesh.root.position.set(P2(z.x), RY(z.y) + elevAt(z.x, z.y), RZ(z.y)); z.mesh.root.rotation.y = -z.face;
     // os que estão longe animam a meio ritmo
     z.animAcc = (z.animAcc || 0) + dt;
-    if (d > 380 && (frameNo + (z.seed * 7 | 0)) % 2) continue;
+    if (LEVE.on ? (d > 250 && (frameNo + (z.seed * 7 | 0)) % 3) : (d > 380 && (frameNo + (z.seed * 7 | 0)) % 2)) continue;
     zombieAnim(z, z.mesh.spd);
     z.mesh.mixer.update(z.animAcc); z.animAcc = 0;
     { const G = player.zGrab; if (G && G.z === z && z.mesh.zproc) { const sL = _bw('upper_armL'), sR = _bw('upper_armR'), sp = _bw('spine'); if (G.kind === 'bike') armsReach(z.mesh, sL, sp || sR, 0.12); else armsReach(z.mesh, sL, sR, 0.18); } }   // as mãos agarram-te mesmo
@@ -19527,7 +19546,7 @@ const POST = { on: true, rt: null, sc: null, cam: null, mat: null, v: new THREE.
 function postInit() {
   POST.sc = new THREE.Scene(); POST.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   POST.mat = new THREE.ShaderMaterial({
-    uniforms: { tColor: { value: null }, tDepth: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uFar: { value: 200 }, uAO: { value: 1 }, uPix: { value: 0 }, uScl: { value: 1 }, uCloud: { value: 0 }, uRain: { value: 0 }, uFog: { value: 0 }, uCover: { value: 0 }, uWet: { value: 0 }, uCR: { value: new THREE.Vector3() }, uCU: { value: new THREE.Vector3() }, uCB: { value: new THREE.Vector3() }, uCP: { value: new THREE.Vector3() }, uNear: { value: 0.1 }, uFocus: { value: 40 }, uFogCol: { value: new THREE.Color() }, uDayL: { value: 1 }, uGR: { value: 0 }, uSD: { value: new THREE.Vector2(1, 0) }, uCO: { value: new THREE.Vector2() }, uVH: { value: new THREE.Vector2(1, 1) }, uT: { value: 0 } },
+    uniforms: { tColor: { value: null }, tDepth: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uFar: { value: 200 }, uAO: { value: LEVE.on ? 0 : 1 }, uPix: { value: 0 }, uScl: { value: 1 }, uCloud: { value: 0 }, uRain: { value: 0 }, uFog: { value: 0 }, uCover: { value: 0 }, uWet: { value: 0 }, uCR: { value: new THREE.Vector3() }, uCU: { value: new THREE.Vector3() }, uCB: { value: new THREE.Vector3() }, uCP: { value: new THREE.Vector3() }, uNear: { value: 0.1 }, uFocus: { value: 40 }, uFogCol: { value: new THREE.Color() }, uDayL: { value: 1 }, uGR: { value: 0 }, uSD: { value: new THREE.Vector2(1, 0) }, uCO: { value: new THREE.Vector2() }, uVH: { value: new THREE.Vector2(1, 1) }, uT: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `
       uniform sampler2D tColor; uniform sampler2D tDepth; uniform vec2 uRes; uniform float uFar; uniform float uAO; uniform float uPix; uniform float uScl; uniform float uCloud; uniform float uRain; uniform float uFog; uniform float uCover; uniform float uWet; uniform vec3 uCR; uniform vec3 uCU; uniform vec3 uCB; uniform vec3 uCP; uniform float uNear; uniform float uFocus; uniform vec3 uFogCol; uniform float uDayL; uniform float uGR; uniform vec2 uSD; uniform vec2 uCO; uniform vec2 uVH; uniform float uT; varying vec2 vUv;
@@ -19538,7 +19557,7 @@ function postInit() {
       void main(){
         vec4 c = texture2D(tColor, vUv); float d = D(vec2(0.0));
         float occ = 0.0;
-        if (d < 0.999) {
+        if (d < 0.999 && uAO > 0.001) {
           float r = mix(5.0 * uScl, 3.0, uPix);
           vec2 dirs[4]; dirs[0] = vec2(1.0, 0.0); dirs[1] = vec2(0.0, 1.0); dirs[2] = vec2(0.707, 0.707); dirs[3] = vec2(0.707, -0.707);
           for (int k = 0; k < 4; k++) {
@@ -23187,7 +23206,7 @@ window.addEventListener('keydown', e => { if (e.code === 'KeyI' || e.code === 'T
 
 // ================================================================== ciclo
 function resize() {
-  VW = window.innerWidth; VH = window.innerHeight; dpr = Math.min(2, window.devicePixelRatio || 1);
+  VW = window.innerWidth; VH = window.innerHeight; dpr = LEVE.on ? 1 : Math.min(2, window.devicePixelRatio || 1);
   if (PIX.on) renderScale = 1 / (dpr * PIX.size); else renderScale = DRS.s;
   document.body.classList.toggle('pix', PIX.on); { const b = document.getElementById('pxBtn'); if (b) b.textContent = PIX.on ? 'PX ✓' : 'PX'; }
   renderer.setPixelRatio(dpr * renderScale);
@@ -28857,6 +28876,9 @@ addEventListener('keydown', e => { if (e.code === 'F9') { e.preventDefault(); PE
 // teste de desempenho (F10, ou ?bench=1): mede as imagens por segundo com e sem cada parte pesada e mostra uma tabela para mandar num print
 const BENCH = { on: false, auto: /[?&]bench=1\b/.test(location.search) };
 addEventListener('keydown', e => { if (e.code === 'F10') { e.preventDefault(); if (mode === 'game' && !BENCH.on) benchRun(); } });
+setTimeout(() => { const l = document.getElementById('leveBtn'); if (!l) return; l.textContent = LEVE.on ? 'LEVE ✓' : 'LEVE';
+  l.onclick = ev => { ev.stopPropagation(); l.blur(); try { localStorage.setItem('nemesis.leve', LEVE.on ? '0' : '1'); } catch (e) {}
+    msg(LEVE.on ? 'Modo leve desligado. O jogo vai recarregar…' : 'Modo leve ligado: sem sombras, píxeis maiores, menos detalhe ao longe. O jogo vai recarregar…', 3); try { saveWorld(); } catch (e) {} setTimeout(() => location.reload(), 1600); }; }, 0);
 setTimeout(() => { const b = document.getElementById('benchBtn'); if (b) b.onclick = ev => { ev.stopPropagation(); b.blur(); if (mode === 'game' && !BENCH.on) benchRun(); }; }, 0);
 async function benchRun() {
   BENCH.on = true; BENCH.parts = ''; const res = [], wait = ms => new Promise(r => setTimeout(r, ms));
@@ -29067,7 +29089,8 @@ async function start() {
     camTarget.set(P2(player.x), RY(player.y), RZ(player.y)); updateGround(true); lsBar(0.7); await lsFrame();
     // pré-aquecer: compila os shaders de tudo o que está na cena e manda as texturas para a placa, com o ecrã de carregamento por cima
     mode = 'game'; running = false;
-    try { render3D(1 / 60); if (!SOFT_GPU) renderer.compile(scene, camera); } catch (e) {} lsBar(0.85); await lsFrame();
+    // os gráficos são preparados em paralelo e sem prender a página (antes era tudo de seguida: em PCs fracos dava "a página não responde")
+    try { if (renderer.compileAsync) { let k = 0.7; const tick = setInterval(() => { k = Math.min(0.84, k + 0.005); lsBar(k); }, 250); try { await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 30000))]); } finally { clearInterval(tick); } } render3D(1 / 60); if (!renderer.compileAsync && !SOFT_GPU) renderer.compile(scene, camera); } catch (e) { console.error('preparar gráficos', e); } lsBar(0.85); await lsFrame();
     for (let i = 0; i < 3; i++) { try { render3D(1 / 60); } catch (e) {} await lsFrame(); } lsBar(1);
     const minT = 4200 - (performance.now() - lsT0); if (minT > 0) await new Promise(r => setTimeout(r, minT));
   } catch (e) { console.error(e); }
